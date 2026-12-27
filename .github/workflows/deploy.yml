@@ -99,3 +99,18 @@ jobs:
             docker compose up -d; \
             docker image prune -f; \
             docker compose ps"
+
+      - name: Remove old images from ghcr.io
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSIONS: users/${{ github.repository_owner }}/packages/container/haltestellenanzeige/versions
+        run: |
+          set -euo pipefail
+          # Auch die Bestandteile von latest (Manifest, Attestation) haben kein Tag, die müssen bleiben.
+          keep=$(docker manifest inspect "$IMAGE" | jq -r '.manifests[]?.digest')
+          old=$(gh api --paginate "$VERSIONS" | jq -r --arg keep "$keep" \
+            '.[] | select(.metadata.container.tags == []) | select(.name as $n | $keep | contains($n) | not) | .id')
+          for id in $old; do
+            echo "Lösche Version $id"
+            gh api -X DELETE "$VERSIONS/$id"
+          done
