@@ -29,14 +29,24 @@
         padding: 10px 14px;
         margin: 0 0 16px;
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
         align-items: baseline;
-        gap: 12px;
+        gap: 0 12px;
       }
       h1 small {
         font-size: 14px;
         font-weight: 500;
         white-space: nowrap;
+      }
+      @media (min-width: 520px) {
+        h1 {
+          align-items: center;
+        }
+        h1 small {
+          white-space: pre;
+          text-align: right;
+        }
       }
       label {
         display: block;

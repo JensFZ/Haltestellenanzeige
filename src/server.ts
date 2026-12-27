@@ -17,7 +17,9 @@ const W = 800,
 const hafas = createClient(profile, 'haltestellenanzeige')
 const pub = new URL('../public/', import.meta.url)
 
-// Commit shown on the config page: build args in Docker, local git otherwise.
+const when = (time?: string) => (time ? new Date(time).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' }) : '')
+
+// Commit and image build time shown on the config page: build args in Docker, local git (without build time) otherwise.
 function version() {
   let [sha, time] = [process.env.COMMIT_SHA, process.env.COMMIT_TIME]
   if (!sha) {
@@ -30,8 +32,9 @@ function version() {
       return 'dev'
     }
   }
-  const when = time ? new Date(time).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' }) : ''
-  return [sha.slice(0, 7), when].filter(Boolean).join(' · ')
+  const build = when(process.env.BUILD_TIME)
+  // The line break only shows on wide screens (white-space: pre in index.html).
+  return [sha.slice(0, 7), when(time)].filter(Boolean).join(' · ') + (build && `\nBuild ${build}`)
 }
 const VERSION = version()
 
