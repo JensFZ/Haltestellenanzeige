@@ -53,6 +53,9 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          # Legt der Workflow das Paket selbst an, wird es öffentlich wie das Repo (nicht umkehrbar).
+          # Deshalb nur in ein vorhandenes, von Hand privat angelegtes Paket pushen.
+          docker manifest inspect "$IMAGE" > /dev/null || { echo "::error::Paket fehlt auf ghcr.io, erst privat anlegen"; exit 1; }
           docker push "$IMAGE"
 
       - name: Connect to Tailscale
