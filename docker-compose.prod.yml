@@ -1,9 +1,9 @@
 # Deployment-Compose – wird per GitHub Action nach /root/haltestellenanzeige/docker-compose.yml
-# übertragen. Nutzt das vorab per `docker load` bereitgestellte Image, baut also NICHT.
+# übertragen. Nutzt das Image von ghcr.io, baut also NICHT.
 
 services:
   haltestellenanzeige:
-    image: haltestellenanzeige:latest
+    image: ghcr.io/jensfz/haltestellenanzeige:latest
     container_name: haltestellenanzeige
     restart: unless-stopped
     ports:

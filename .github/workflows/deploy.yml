@@ -1,27 +1,36 @@
 name: Deploy to Ubuntu server (via Tailscale)
 
-# Baut das Docker-Image im Runner, überträgt es über das Tailnet per SSH auf den Server
-# nach /root/haltestellenanzeige, lädt es dort per `docker load` und startet es via Compose.
+# Baut das Docker-Image im Runner, veröffentlicht es auf ghcr.io und startet es über das Tailnet
+# per SSH auf dem Server (/root/haltestellenanzeige) via Compose.
 
 on:
   push:
     branches: [Prod]
   workflow_dispatch:
+  # Wöchentlicher Neubau für aktuelle Sicherheitsfixes (Chromium, Debian, Node).
+  # UTC: montags 02:37 bzw. 03:37 (Sommerzeit) in Berlin, also in der Nachtpause der Anzeige.
+  schedule:
+    - cron: '37 1 * * 1'
 
 concurrency:
   group: production-deploy
   cancel-in-progress: false
 
 env:
-  IMAGE: haltestellenanzeige:latest
+  IMAGE: ghcr.io/jensfz/haltestellenanzeige:latest
   REMOTE_DIR: /root/haltestellenanzeige
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: Prod # Zeitplan-Läufe starten auf main, deployt wird aber immer Prod
 
       - uses: actions/setup-node@v7
         with:
@@ -33,13 +42,18 @@ jobs:
       - name: Build Docker image
         run: |
           docker build \
-            --build-arg COMMIT_SHA="${{ github.sha }}" \
+            --build-arg COMMIT_SHA="$(git rev-parse HEAD)" \
             --build-arg COMMIT_TIME="$(git log -1 --format=%cI)" \
             --build-arg BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --label org.opencontainers.image.source="${{ github.server_url }}/${{ github.repository }}" \
             -t "$IMAGE" .
 
-      - name: Save image (gzip)
-        run: docker save "$IMAGE" | gzip > image.tar.gz
+      - name: Push to ghcr.io
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE"
 
       - name: Connect to Tailscale
         uses: tailscale/github-action@v4
@@ -58,6 +72,7 @@ jobs:
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           USER: ${{ secrets.DEPLOY_USER }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           SSH_OPTS="-i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30"
@@ -65,16 +80,19 @@ jobs:
           echo "→ Zielverzeichnis sicherstellen"
           ssh $SSH_OPTS "$USER@$HOST" "mkdir -p $REMOTE_DIR"
 
-          echo "→ Compose + Image übertragen"
+          echo "→ Compose übertragen"
           scp $SSH_OPTS docker-compose.prod.yml "$USER@$HOST:$REMOTE_DIR/docker-compose.yml"
-          scp $SSH_OPTS image.tar.gz            "$USER@$HOST:$REMOTE_DIR/"
 
-          echo "→ Image laden und Container starten"
-          ssh $SSH_OPTS "$USER@$HOST" "\
+          # Anmeldung mit dem kurzlebigen Workflow-Token in einer temporären Docker-Config,
+          # damit auf dem Server keine Zugangsdaten bleiben und bestehende Logins unberührt sind.
+          echo "→ Image ziehen und Container starten"
+          echo "$GHCR_TOKEN" | ssh $SSH_OPTS "$USER@$HOST" "\
             set -e; \
             cd $REMOTE_DIR; \
-            gunzip -c image.tar.gz | docker load; \
+            cfg=\$(mktemp -d); \
+            trap 'rm -rf \"\$cfg\"' EXIT; \
+            docker --config \"\$cfg\" login ghcr.io -u '${{ github.actor }}' --password-stdin; \
+            docker --config \"\$cfg\" pull -q $IMAGE; \
             docker compose up -d; \
-            rm -f image.tar.gz; \
             docker image prune -f; \
             docker compose ps"
