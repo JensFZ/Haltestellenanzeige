@@ -35,6 +35,7 @@ jobs:
           docker build \
             --build-arg COMMIT_SHA="${{ github.sha }}" \
             --build-arg COMMIT_TIME="$(git log -1 --format=%cI)" \
+            --build-arg BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -t "$IMAGE" .
 
       - name: Save image (gzip)
